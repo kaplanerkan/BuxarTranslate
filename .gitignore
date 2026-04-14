@@ -26,3 +26,6 @@ tmp/
 *.bak
 *.swp
 *~.nib
+# Claude Code local files
+.claude/
+CLAUDE.md

@@ -1,0 +1,182 @@
+{
+  "languageName": {
+    "message": "Türkçe",
+    "description": "Name of the language in Turkish"
+  },
+  "extensionName": {
+    "message": "BuxarTranslate",
+    "description": "Extension name"
+  },
+  "extensionDescription": {
+    "message": "Thunderbird'de seçili metni çevirin",
+    "description": "Extension description"
+  },
+  "howToTranslate": {
+    "message": "💡 Nasıl çevrilir:",
+    "description": "Instructions header"
+  },
+  "translateSteps": {
+    "message": "1. Herhangi bir e-postada metin seçin\n2. Sağ tıklayın ve \"[Dil] diline çevir\" seçeneğini seçin\n3. Çeviriyi bildirimde ve ayrı pencerede görün",
+    "description": "Step-by-step instructions"
+  },
+  "noTranslationsYet": {
+    "message": "Henüz çeviri yok",
+    "description": "Message when no translations available"
+  },
+  "selectTextToTranslate": {
+    "message": "Çevirmek için metni seçin ve sağ tık menüsünü kullanın",
+    "description": "Instruction to select text"
+  },
+  "targetLanguage": {
+    "message": "🎯 Hedef Dil",
+    "description": "Target language section title"
+  },
+  "searchLanguages": {
+    "message": "🔍 100+ dil arasında ara...",
+    "description": "Search languages placeholder"
+  },
+  "languagesFound": {
+    "message": "$1 dil bulundu",
+    "description": "Number of languages found in search"
+  },
+  "languagesAvailable": {
+    "message": "$1 dil mevcut",
+    "description": "Total languages available"
+  },
+  "recentLanguages": {
+    "message": "⚡ Son Kullanılan Diller:",
+    "description": "Recent languages section title"
+  },
+  "windowDisplayTime": {
+    "message": "⏰ Çeviri Penceresi Görüntüleme Süresi (saniye):",
+    "description": "Window display time label"
+  },
+  "windowDisplayTimeHelp": {
+    "message": "Çeviri penceresinin otomatik kapanma süresi (5-300 saniye)",
+    "description": "Window display time help text"
+  },
+  "saveSettings": {
+    "message": "💾 Ayarları Kaydet",
+    "description": "Save settings button text"
+  },
+  "nowTranslatingTo": {
+    "message": "✓ Artık $1 diline çevriliyor",
+    "description": "Success message when language is saved"
+  },
+  "pleaseSelectLanguage": {
+    "message": "Lütfen bir dil seçin",
+    "description": "Error when no language selected"
+  },
+  "invalidLanguage": {
+    "message": "Geçersiz dil seçildi",
+    "description": "Error when invalid language selected"
+  },
+  "displayTimeRangeError": {
+    "message": "Görüntüleme süresi 5 ile 300 saniye arasında olmalıdır",
+    "description": "Error when display time out of range"
+  },
+  "errorSavingSettings": {
+    "message": "✗ Ayarlar kaydedilemedi",
+    "description": "Generic error saving settings"
+  },
+  "originalText": {
+    "message": "📝 Orijinal ($1):",
+    "description": "Original text label with language"
+  },
+  "translatedText": {
+    "message": "🌍 Çeviri ($1):",
+    "description": "Translated text label with language"
+  },
+  "autoDetected": {
+    "message": "🔍 Otomatik algılandı: $1",
+    "description": "Auto-detected language info"
+  },
+  "translator": {
+    "message": "🔧 Çevirmen: Google Translate",
+    "description": "Translator service info"
+  },
+  "copyTranslation": {
+    "message": "📋 Çeviriyi Kopyala",
+    "description": "Copy translation button text"
+  },
+  "copiedToClipboard": {
+    "message": "✓ Panoya kopyalandı!",
+    "description": "Success message when copied to clipboard"
+  },
+  "poweredByGoogle": {
+    "message": "🚀 Google Translate ile - 100+ dil, tamamen ücretsiz!",
+    "description": "Powered by Google message"
+  },
+  "autoDetectInfo": {
+    "message": "💡 Eklenti herhangi bir dilden kaynak dili otomatik algılar",
+    "description": "Auto-detection info"
+  },
+  "selectTextRightClick": {
+    "message": "Metin seçin → Sağ tık → Çevir",
+    "description": "Short instructions in header"
+  },
+  "translateTo": {
+    "message": "$1 diline çevir",
+    "description": "Context menu title"
+  },
+  "translateToOther": {
+    "message": "Şu dile çevir…",
+    "description": "Context submenu title for picking another language"
+  },
+  "interfaceLanguage": {
+    "message": "🌐 Arayüz Dili:",
+    "description": "Interface language section title"
+  },
+  "interfaceLanguageHelp": {
+    "message": "Eklenti arayüzünün dili",
+    "description": "Interface language help text"
+  },
+  "autoLanguage": {
+    "message": "Otomatik (Sistem)",
+    "description": "Auto language option"
+  },
+  "loading": {
+    "message": "Yükleniyor...",
+    "description": "Loading message"
+  },
+  "settingsLoaded": {
+    "message": "Ayarlar yüklendi",
+    "description": "Settings loaded successfully"
+  },
+  "savingSettings": {
+    "message": "Ayarlar kaydediliyor...",
+    "description": "Saving settings in progress"
+  },
+  "translationResult": {
+    "message": "Çeviri Sonucu",
+    "description": "Title of translation window"
+  },
+  "close": {
+    "message": "Kapat",
+    "description": "Close button text"
+  },
+  "thisWindowWillClose": {
+    "message": "Bu pencere $1 saniye içinde otomatik kapanacak",
+    "description": "Auto-close notice"
+  },
+  "simpleTranslateExtension": {
+    "message": "BuxarTranslate Eklentisi",
+    "description": "Extension name in footer"
+  },
+  "buxarTranslateExtension": {
+    "message": "BuxarTranslate Eklentisi",
+    "description": "Extension name in footer"
+  },
+  "translatedAt": {
+    "message": "Çeviri zamanı: $1",
+    "description": "Translation timestamp"
+  },
+  "currentLanguage": {
+    "message": "Mevcut",
+    "description": "Current language label"
+  },
+  "errorLoadingSettings": {
+    "message": "Ayarlar yüklenirken hata oluştu",
+    "description": "Error when settings fail to load"
+  }
+}

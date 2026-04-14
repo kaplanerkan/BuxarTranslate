@@ -119,6 +119,10 @@
     "message": "Перевести на $1",
     "description": "Context menu title"
   },
+  "translateToOther": {
+    "message": "Перевести на…",
+    "description": "Context submenu title for picking another language"
+  },
   "interfaceLanguage": {
     "message": "🌐 Язык интерфейса:",
     "description": "Interface language section title"

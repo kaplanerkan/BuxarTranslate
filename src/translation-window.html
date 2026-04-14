@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title data-i18n="translationResult">Translation Result</title>
+  <link rel="stylesheet" href="translation-window.css">
+</head>
+<body>
+  <div class="translation-container">
+    <div class="header">
+      <h3>🔤 <span data-i18n="translationResult">Translation Result</span></h3>
+      <div class="language-direction">
+        <span id="sourceLangName"></span> → <span id="targetLangName"></span>
+        <span class="translator-badge">GOOGLE</span>
+      </div>
+    </div>
+
+    <div class="text-section">
+      <div class="section-label" id="originalLabel"></div>
+      <div class="text-content" id="originalText"></div>
+    </div>
+
+    <div class="text-section">
+      <div class="section-label" id="translatedLabel"></div>
+      <div class="text-content translated-text" id="translatedText"></div>
+    </div>
+
+    <div class="actions">
+      <button class="action-btn copy-btn" id="copyBtn"></button>
+      <button class="action-btn close-btn" id="closeBtn"></button>
+    </div>
+
+    <div class="auto-close-notice" id="autoCloseNotice"></div>
+
+    <div class="footer">
+      <span data-i18n="buxarTranslateExtension"></span><br>
+      <small id="translatedAt"></small>
+    </div>
+  </div>
+
+  <script src="translation-window.js"></script>
+</body>
+</html>

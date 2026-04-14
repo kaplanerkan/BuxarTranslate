@@ -3,8 +3,6 @@ let recentLanguages = [];
 let filteredLanguages = {};
 let currentUILang = 'en';
 let availableUILanguages = {};
-/* eslint-disable no-unsafe-innerhtml */
-// Безопасная функция для установки HTML
 
 // Функция для сканирования доступных языков
 async function scanAvailableLanguages() {
@@ -12,7 +10,7 @@ async function scanAvailableLanguages() {
 
     // Попробуем автоматически обнаружить языки
     try {
-        const possibleLangs = ['en', 'ru', 'es', 'de', 'fr', 'it', 'zh', 'ja', 'ko', 'pt', 'ar', 'hi'];
+        const possibleLangs = ['en', 'ru', 'tr', 'es', 'de', 'fr', 'it', 'zh', 'ja', 'ko', 'pt', 'ar', 'hi'];
 
         for (const lang of possibleLangs) {
             try {
@@ -133,7 +131,7 @@ const LanguageManager = {
 
             // Заменяем плейсхолдеры $1, $2, etc.
             substitutions.forEach((sub, index) => {
-                message = message.replace(`$${index + 1}`, sub);
+                message = message.split(`$${index + 1}`).join(String(sub));
             });
 
             return message;

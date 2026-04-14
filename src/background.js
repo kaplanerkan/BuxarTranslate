@@ -3,11 +3,12 @@ console.log("BuxarTranslate loaded");
 const defaultSettings = {
   translateTo: "ru",
   autoDetectLanguage: true,
-  windowDisplayTime: 5,
+  windowDisplayTime: 30,
   userLang: "auto"
 };
 
-// Расширенный список поддерживаемых языков
+const NOTIFICATION_ICON = "icons/icon-48.png";
+
 const supportedLanguages = {
   'af': 'Afrikaans', 'sq': 'Albanian', 'am': 'Amharic', 'ar': 'Arabic', 'hy': 'Armenian',
   'az': 'Azerbaijani', 'eu': 'Basque', 'be': 'Belarusian', 'bn': 'Bengali', 'bs': 'Bosnian',
@@ -34,335 +35,174 @@ const supportedLanguages = {
   'yi': 'Yiddish', 'yo': 'Yoruba', 'zu': 'Zulu'
 };
 
-// Функция для получения перевода с учетом языка пользователя
+// windowId -> timeoutId (for auto-close cleanup)
+const activeWindows = new Map();
+
 async function getUserTranslation(messageKey, substitutions = []) {
-    const settings = await browser.storage.local.get(defaultSettings);
-    const userLang = settings.userLang || 'auto';
+  const settings = await browser.storage.local.get(defaultSettings);
+  const userLang = settings.userLang || 'auto';
 
-    let currentLang = 'en';
-    if (userLang === 'auto') {
-        const uiLang = browser.i18n.getUILanguage();
-        currentLang = uiLang.startsWith('ru') ? 'ru' : 'en';
-    } else {
-        currentLang = userLang;
+  const BG_SUPPORTED = ['en', 'ru', 'tr', 'es', 'de', 'fr', 'it'];
+  let currentLang = 'en';
+  if (userLang === 'auto') {
+    const uiLang = browser.i18n.getUILanguage().split('-')[0];
+    currentLang = BG_SUPPORTED.includes(uiLang) ? uiLang : 'en';
+  } else {
+    currentLang = userLang;
+  }
+
+  try {
+    const response = await fetch(`/_locales/${currentLang}/messages.json`);
+    if (response.ok) {
+      const translations = await response.json();
+      if (translations[messageKey] && translations[messageKey].message) {
+        let message = translations[messageKey].message;
+        substitutions.forEach((sub, index) => {
+          message = message.split(`$${index + 1}`).join(String(sub));
+        });
+        return message;
+      }
     }
+  } catch (error) {
+    console.log('Error loading custom translations:', error);
+  }
 
-    // Загружаем переводы для нужного языка
-    try {
-        const response = await fetch(`/_locales/${currentLang}/messages.json`);
-        if (response.ok) {
-            const translations = await response.json();
-            if (translations[messageKey] && translations[messageKey].message) {
-                let message = translations[messageKey].message;
-                substitutions.forEach((sub, index) => {
-                    message = message.replace(`$${index + 1}`, sub);
-                });
-                return message;
-            }
-        }
-    } catch (error) {
-        console.log('Error loading custom translations:', error);
-    }
-
-    // Fallback к стандартному i18n
-    return browser.i18n.getMessage(messageKey, substitutions);
+  return browser.i18n.getMessage(messageKey, substitutions);
 }
 
-// Инициализация
-browser.runtime.onInstalled.addListener(() => {
-  console.log("Extension installed");
-  browser.storage.local.set(defaultSettings);
+browser.runtime.onInstalled.addListener(async (details) => {
+  console.log("Extension installed/updated:", details.reason);
+  const current = await browser.storage.local.get(defaultSettings);
+  // Migrate users with the old 5-second default (issue #1: popup closed too fast).
+  if (!Number.isFinite(current.windowDisplayTime) || current.windowDisplayTime < 10) {
+    current.windowDisplayTime = 30;
+  }
+  await browser.storage.local.set(current);
+  await browser.storage.local.remove(['pendingTranslations', 'translationWindowId']);
   updateContextMenu();
 });
 
-// Обновление контекстного меню с выбранным языком
 async function updateContextMenu() {
   const settings = await browser.storage.local.get(defaultSettings);
-  const targetLangName = getLanguageName(settings.translateTo);
+  const { recentLanguages } = await browser.storage.local.get('recentLanguages');
+  const recents = recentLanguages || ['ru', 'en', 'es', 'fr', 'de'];
 
-  // Получаем перевод для контекстного меню с учетом языка пользователя
-  const menuTitle = await getUserTranslation("translateTo", [targetLangName]);
+  const currentLang = settings.translateTo;
+  const currentName = getLanguageName(currentLang);
+  const mainTitle = await getUserTranslation("translateTo", [currentName]);
 
-  browser.menus.removeAll().then(() => {
+  try {
+    await browser.menus.removeAll();
+
+    // Primary: translate to current default language.
     browser.menus.create({
       id: "translate",
-      title: menuTitle,
+      title: mainTitle,
       contexts: ["selection"]
     });
-    console.log(`Context menu updated: ${menuTitle}`);
-  }).catch(error => {
+
+    // Submenu parent for picking any other language at translate time.
+    const chooseTitle = await getUserTranslation("translateToOther", []);
+    browser.menus.create({
+      id: "translate-choose",
+      title: chooseTitle || "Translate to…",
+      contexts: ["selection"]
+    });
+
+    // Quick picks: recent languages (excluding the current default).
+    for (const code of recents) {
+      if (code === currentLang || !supportedLanguages[code]) continue;
+      browser.menus.create({
+        id: `translate-to:${code}`,
+        parentId: "translate-choose",
+        title: getLanguageName(code),
+        contexts: ["selection"]
+      });
+    }
+
+    browser.menus.create({
+      id: "translate-sep",
+      parentId: "translate-choose",
+      type: "separator",
+      contexts: ["selection"]
+    });
+
+    // Full alphabetical list, grouped under "A–Z".
+    const allCodes = Object.keys(supportedLanguages)
+      .sort((a, b) => supportedLanguages[a].localeCompare(supportedLanguages[b]));
+    for (const code of allCodes) {
+      browser.menus.create({
+        id: `translate-all:${code}`,
+        parentId: "translate-choose",
+        title: `${supportedLanguages[code]} (${code})`,
+        contexts: ["selection"]
+      });
+    }
+
+    console.log(`Context menu updated: ${mainTitle}`);
+  } catch (error) {
     console.error("Error creating menu:", error);
-  });
+  }
 }
 
-// Обработчик контекстного меню
-browser.menus.onClicked.addListener(async (info, tab) => {
-  if (info.menuItemId === "translate" && info.selectionText) {
-    const text = info.selectionText.trim();
-    if (text.length > 0) {
-      console.log("Context menu clicked with text:", text);
+browser.menus.onClicked.addListener(async (info) => {
+  if (!info.selectionText) return;
+  const text = info.selectionText.trim();
+  if (text.length === 0) return;
 
-      // Выполняем перевод
-      const translation = await translateText(text);
+  const id = String(info.menuItemId);
+  let overrideLang = null;
 
-      // Сразу показываем стандартное уведомление (без задержки)
-      console.log("Showing native notification immediately");
-      showNotification(translation);
+  if (id === "translate") {
+    // use saved default
+  } else if (id.startsWith("translate-to:") || id.startsWith("translate-all:")) {
+    overrideLang = id.split(":")[1];
+    if (!supportedLanguages[overrideLang]) return;
+  } else {
+    return;
+  }
 
-      // Сразу открываем отдельное окно (без задержки)
-      console.log("Opening separate translation window immediately");
-      openTranslationWindow(translation);
+  try {
+    const translation = await translateText(text, overrideLang);
+    showNotification(translation);
+    await openTranslationWindow(translation);
+    if (overrideLang) {
+      await updateRecentLanguages(overrideLang);
+      updateContextMenu().catch(() => {});
     }
+  } catch (err) {
+    console.error("Translate flow failed:", err);
   }
 });
 
-// Функция для открытия отдельного окна с переводом
+function randomId() {
+  return `tw_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 async function openTranslationWindow(translation) {
   try {
     const settings = await browser.storage.local.get(defaultSettings);
-    const displayTime = settings.windowDisplayTime || 30;
-    const sourceLangName = getLanguageName(translation.sourceLang);
-    const targetLangName = getLanguageName(translation.targetLang);
+    const displayTime = Number.isFinite(settings.windowDisplayTime)
+      ? Math.max(5, Math.min(300, settings.windowDisplayTime))
+      : 30;
 
-    // Получаем переводы для окна с учетом языка пользователя
-    const translationResultText = await getUserTranslation("translationResult");
-    const originalTextLabel = await getUserTranslation("originalText", [sourceLangName]);
-    const translatedTextLabel = await getUserTranslation("translatedText", [targetLangName]);
-    const copyTranslationText = await getUserTranslation("copyTranslation");
-    const copiedToClipboardText = await getUserTranslation("copiedToClipboard");
-    const closeText = await getUserTranslation("close");
-    const autoCloseNotice = await getUserTranslation("thisWindowWillClose", [displayTime.toString()]);
-    const extensionName = await getUserTranslation("buxarTranslateExtension");
-    const translatedAtText = await getUserTranslation("translatedAt", [new Date(translation.timestamp).toLocaleString()]);
+    const id = randomId();
 
-    const windowContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <meta charset="utf-8">
-        <title>${translationResultText}</title>
-        <style>
-          * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-          }
-          body {
-            width: 100vw;
-            height: 100vh;
-            font-family: Arial, sans-serif;
-            background: #f5f5f5;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            padding: 20px;
-          }
-          .translation-container {
-            background: white;
-            border-radius: 10px;
-            padding: 20px;
-            box-shadow: 0 4px 20px rgba(0,0,0,0.2);
-            width: 100%;
-            max-width: 500px;
-            border: 2px solid #0066cc;
-            position: relative;
-          }
-          .header {
-            text-align: center;
-            margin-bottom: 20px;
-            padding-bottom: 15px;
-            border-bottom: 1px solid #eee;
-          }
-          .header h3 {
-            color: #333;
-            margin-bottom: 5px;
-          }
-          .language-direction {
-            color: #0066cc;
-            font-weight: bold;
-            font-size: 14px;
-          }
-          .translator-badge {
-            background: #28a745;
-            color: white;
-            padding: 2px 8px;
-            border-radius: 12px;
-            font-size: 11px;
-            margin-left: 8px;
-          }
-          .text-section {
-            margin: 15px 0;
-          }
-          .section-label {
-            font-weight: bold;
-            color: #333;
-            margin-bottom: 8px;
-            font-size: 14px;
-          }
-          .text-content {
-            background: #f8f9fa;
-            padding: 12px;
-            border-radius: 6px;
-            border-left: 3px solid #0066cc;
-            line-height: 1.4;
-            font-size: 14px;
-            max-height: 150px;
-            overflow-y: auto;
-            white-space: pre-wrap;
-            word-wrap: break-word;
-          }
-          .translated-text {
-            background: #e7f3ff;
-            border-left-color: #28a745;
-          }
-          .actions {
-            display: flex;
-            gap: 10px;
-            margin: 20px 0 10px 0;
-          }
-          .action-btn {
-            flex: 1;
-            padding: 10px;
-            border: none;
-            border-radius: 6px;
-            cursor: pointer;
-            font-size: 14px;
-            font-weight: bold;
-            transition: background 0.2s;
-          }
-          .copy-btn {
-            background: #28a745;
-            color: white;
-          }
-          .copy-btn:hover {
-            background: #218838;
-          }
-          .close-btn {
-            background: #dc3545;
-            color: white;
-          }
-          .close-btn:hover {
-            background: #c82333;
-          }
-          .footer {
-            text-align: center;
-            margin-top: 15px;
-            padding-top: 15px;
-            border-top: 1px solid #eee;
-            color: #666;
-            font-size: 12px;
-          }
-          .auto-close-notice {
-            background: #fff3cd;
-            border: 1px solid #ffeaa7;
-            border-radius: 4px;
-            padding: 8px;
-            margin-top: 10px;
-            font-size: 11px;
-            color: #856404;
-            text-align: center;
-          }
-        </style>
-      </head>
-      <body>
-        <div class="translation-container">
-          <div class="header">
-            <h3>🔤 ${translationResultText}</h3>
-            <div class="language-direction">
-              ${sourceLangName} → ${targetLangName}
-              <span class="translator-badge">GOOGLE</span>
-            </div>
-          </div>
+    // Enrich with language names so the window page doesn't need supportedLanguages.
+    const enriched = {
+      ...translation,
+      sourceLangName: getLanguageName(translation.sourceLang),
+      targetLangName: getLanguageName(translation.targetLang)
+    };
 
-          <div class="text-section">
-            <div class="section-label">${originalTextLabel}</div>
-            <div class="text-content" id="originalText">${escapeHtml(translation.original)}</div>
-          </div>
+    // Stash payload under its own id to avoid races between concurrent windows.
+    const existing = (await browser.storage.local.get('pendingTranslations')).pendingTranslations || {};
+    existing[id] = { translation: enriched, displayTime };
+    await browser.storage.local.set({ pendingTranslations: existing });
 
-          <div class="text-section">
-            <div class="section-label">${translatedTextLabel}</div>
-            <div class="text-content translated-text" id="translatedText">${escapeHtml(translation.translated)}</div>
-          </div>
-
-          <div class="actions">
-            <button class="action-btn copy-btn" id="copyTranslatedBtn">${copyTranslationText}</button>
-            <button class="action-btn close-btn" id="closeBtn">${closeText}</button>
-          </div>
-
-          <div class="auto-close-notice">
-            ${autoCloseNotice}
-          </div>
-
-          <div class="footer">
-            ${extensionName}<br>
-            <small>${translatedAtText}</small>
-          </div>
-        </div>
-
-        <script>
-          function escapeHtml(unsafe) {
-            return unsafe
-              .replace(/&/g, "&amp;")
-              .replace(/</g, "&lt;")
-              .replace(/>/g, "&gt;")
-              .replace(/"/g, "&quot;")
-              .replace(/'/g, "&#039;");
-          }
-
-          // Функция для отправки сообщений в background script
-          function sendMessageToBackground(message) {
-            if (typeof browser !== 'undefined' && browser.runtime && browser.runtime.sendMessage) {
-              browser.runtime.sendMessage(message);
-            } else if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.sendMessage) {
-              chrome.runtime.sendMessage(message);
-            }
-          }
-
-          document.getElementById('closeBtn').addEventListener('click', function() {
-            sendMessageToBackground({ action: "closeTranslationWindow" });
-          });
-
-          document.getElementById('copyTranslatedBtn').addEventListener('click', function() {
-            const translatedText = document.getElementById('translatedText').textContent;
-            navigator.clipboard.writeText(translatedText).then(() => {
-              const originalText = this.textContent;
-              this.textContent = '${copiedToClipboardText}';
-              this.style.background = '#6c757d';
-
-              setTimeout(() => {
-                this.textContent = originalText;
-                this.style.background = '#28a745';
-              }, 2000);
-            }).catch(err => {
-              console.error('Copy failed:', err);
-              this.textContent = '❌ ${copyTranslationText}';
-              setTimeout(() => {
-                this.textContent = '${copyTranslationText}';
-              }, 2000);
-            });
-          });
-
-          // Закрытие при нажатии Escape
-          document.addEventListener('keydown', function(event) {
-            if (event.key === 'Escape') {
-              sendMessageToBackground({ action: "closeTranslationWindow" });
-            }
-          });
-
-          // Фокус на окне при открытии
-          window.focus();
-        </script>
-      </body>
-      </html>
-    `;
-
-    // Создаем blob URL для стабильного окна
-    const blob = new Blob([windowContent], {type: 'text/html'});
-    const url = URL.createObjectURL(blob);
-
-    // Создаем отдельное окно и сохраняем его ID
-    const translationWindow = await browser.windows.create({
-      url: url,
+    const url = browser.runtime.getURL(`translation-window.html?id=${encodeURIComponent(id)}`);
+    const win = await browser.windows.create({
+      url,
       type: 'popup',
       width: 550,
       height: 600,
@@ -370,60 +210,63 @@ async function openTranslationWindow(translation) {
       top: 50
     });
 
-    console.log("Translation window opened with ID:", translationWindow.id);
+    const timeoutId = setTimeout(() => { closeWindow(win.id).catch(() => {}); }, displayTime * 1000);
+    activeWindows.set(win.id, { timeoutId, payloadId: id });
 
-    // Сохраняем ID окна для последующего закрытия
-    await browser.storage.local.set({
-      translationWindowId: translationWindow.id
-    });
-
-    // Автоматически закрываем окно через заданное время
-    setTimeout(async () => {
-      try {
-        const storage = await browser.storage.local.get("translationWindowId");
-        if (storage.translationWindowId) {
-          await browser.windows.remove(storage.translationWindowId);
-          console.log("Translation window closed by timeout");
-          await browser.storage.local.remove("translationWindowId");
-        }
-      } catch (error) {
-        console.log("Error closing window by timeout:", error);
-      }
-    }, displayTime * 1000);
-
+    console.log("Translation window opened:", win.id);
   } catch (error) {
     console.error("Error showing translation window:", error);
   }
 }
 
+async function closeWindow(windowId) {
+  const entry = activeWindows.get(windowId);
+  if (entry) {
+    clearTimeout(entry.timeoutId);
+    activeWindows.delete(windowId);
+    const storage = await browser.storage.local.get('pendingTranslations');
+    const pending = storage.pendingTranslations || {};
+    if (pending[entry.payloadId]) {
+      delete pending[entry.payloadId];
+      await browser.storage.local.set({ pendingTranslations: pending });
+    }
+  }
+  try { await browser.windows.remove(windowId); } catch (_) { /* already closed */ }
+}
 
-// Основная функция перевода
+browser.windows.onRemoved.addListener((windowId) => {
+  const entry = activeWindows.get(windowId);
+  if (!entry) return;
+  clearTimeout(entry.timeoutId);
+  activeWindows.delete(windowId);
+  browser.storage.local.get('pendingTranslations').then(({ pendingTranslations }) => {
+    const pending = pendingTranslations || {};
+    if (pending[entry.payloadId]) {
+      delete pending[entry.payloadId];
+      browser.storage.local.set({ pendingTranslations: pending });
+    }
+  });
+});
+
 async function translateText(text, targetLang = null) {
-  console.log("Starting translation for:", text);
-
   try {
     const settings = await browser.storage.local.get(defaultSettings);
     const finalTargetLang = targetLang || settings.translateTo;
 
     const sourceLang = await detectLanguage(text);
-    console.log(`Detected language: ${sourceLang} -> ${finalTargetLang}`);
-
     const translatedText = await translateWithGoogle(text, sourceLang, finalTargetLang);
 
     const translation = {
       original: text,
       translated: translatedText,
-      sourceLang: sourceLang,
+      sourceLang,
       targetLang: finalTargetLang,
       timestamp: Date.now(),
       translator: "google"
     };
 
     await browser.storage.local.set({ lastTranslation: translation });
-
-    console.log("Translation completed successfully");
     return translation;
-
   } catch (error) {
     console.error("Translation error:", error);
     showError("Translation failed: " + error.message);
@@ -431,200 +274,140 @@ async function translateText(text, targetLang = null) {
   }
 }
 
-// Функция определения языка
 async function detectLanguage(text) {
   if (text.length < 2) return "auto";
-
   try {
     const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=ld&q=${encodeURIComponent(text)}`;
     const response = await fetch(url);
-
-    if (!response.ok) {
-      throw new Error(`Language detection failed: ${response.status}`);
-    }
-
+    if (!response.ok) throw new Error(`Language detection failed: ${response.status}`);
     const data = await response.json();
     return data && data[2] ? data[2] : "auto";
-
   } catch (error) {
     console.error("Language detection error:", error);
     return "auto";
   }
 }
 
-// Перевод через Google API с сохранением форматирования
 async function translateWithGoogle(text, sourceLang, targetLang) {
-  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sourceLang}&tl=${targetLang}&dt=t&q=${encodeURIComponent(text)}`;
+  const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sourceLang)}&tl=${encodeURIComponent(targetLang)}&dt=t&q=${encodeURIComponent(text)}`;
   const response = await fetch(url);
-
-  if (!response.ok) {
-    throw new Error(`Google API error: ${response.status}`);
-  }
+  if (!response.ok) throw new Error(`Google API error: ${response.status}`);
 
   const data = await response.json();
   let translatedText = "";
-
   if (data && data[0]) {
-    data[0].forEach(item => {
-      if (item[0]) translatedText += item[0];
-    });
+    data[0].forEach(item => { if (item[0]) translatedText += item[0]; });
   }
-
-  // Сохраняем переносы строк из оригинального текста
   return preserveLineBreaks(translatedText || text, text);
 }
 
-// Функция для сохранения переносов строк
 function preserveLineBreaks(translatedText, originalText) {
-  // Если в оригинале есть переносы строк, применяем их к переводу
-  if (originalText.includes('\n')) {
-    const originalLines = originalText.split('\n');
-    const translatedLines = translatedText.split('\n');
-
-    // Если количество строк совпадает, используем структуру оригинала
-    if (originalLines.length === translatedLines.length) {
-      return translatedLines.join('\n');
-    }
-
-    // Если перевод вернулся как одна строка, но оригинал был с переносами,
-    // пытаемся разбить перевод по смыслу
-    if (translatedLines.length === 1 && originalLines.length > 1) {
-      // Просто возвращаем перевод как есть - лучше одна строка чем неправильное разбиение
-      return translatedText;
-    }
-  }
-
+  if (!originalText.includes('\n')) return translatedText;
+  const originalLines = originalText.split('\n');
+  const translatedLines = translatedText.split('\n');
+  if (originalLines.length === translatedLines.length) return translatedLines.join('\n');
   return translatedText;
 }
 
-// Получение названия языка по коду
 function getLanguageName(langCode) {
   return supportedLanguages[langCode] || langCode;
 }
 
-// Функция для экранирования HTML
-function escapeHtml(unsafe) {
-  if (!unsafe) return '';
-  return unsafe
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
-}
-
-// Показываем уведомление с результатом
 function showNotification(translation) {
-  if (!browser.notifications) {
-    console.log("Browser notifications not available");
-    return;
-  }
-
+  if (!browser.notifications) return;
   const sourceLangName = getLanguageName(translation.sourceLang);
   const targetLangName = getLanguageName(translation.targetLang);
-
-  const formatText = (text, maxLength = 80) => {
-    if (text.length <= maxLength) return text;
-    return text.substring(0, maxLength - 3) + '...';
-  };
-
-  const originalShort = formatText(translation.original);
-  const translatedShort = formatText(translation.translated);
-
-  const title = `✅ ${sourceLangName} → ${targetLangName}`;
-  const message = `"${originalShort}"\n↓\n"${translatedShort}"`;
-
-  console.log("Creating native notification:", title);
+  const truncate = (s, n = 80) => (s.length <= n ? s : s.substring(0, n - 3) + '...');
 
   browser.notifications.create({
     type: "basic",
-    iconUrl: "icon.png",
-    title: title,
-    message: message
-  }).then(() => {
-    console.log("Native notification shown successfully");
-  }).catch(error => {
-    console.error("Error showing native notification:", error);
-  });
+    iconUrl: NOTIFICATION_ICON,
+    title: `✅ ${sourceLangName} → ${targetLangName}`,
+    message: `"${truncate(translation.original)}"\n↓\n"${truncate(translation.translated)}"`
+  }).catch(err => console.error("Notification error:", err));
 }
 
-// Показываем ошибку
 function showError(message) {
-  if (browser.notifications) {
-    browser.notifications.create({
-      type: "basic",
-      iconUrl: "icon.png",
-      title: "❌ Translation Error",
-      message: message
-    });
-  }
+  if (!browser.notifications) return;
+  browser.notifications.create({
+    type: "basic",
+    iconUrl: NOTIFICATION_ICON,
+    title: "❌ Translation Error",
+    message
+  }).catch(() => {});
 }
 
-// Обработчик сообщений от popup
 browser.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  console.log("Message received:", request);
+  // Only accept messages from this extension's own contexts.
+  if (sender.id !== browser.runtime.id) return false;
 
   if (request.action === "getTranslation") {
-    browser.storage.local.get("lastTranslation").then(result => {
-      sendResponse(result);
-    });
+    browser.storage.local.get("lastTranslation").then(sendResponse);
     return true;
   }
 
   if (request.action === "getSettings") {
-    browser.storage.local.get(defaultSettings).then(settings => {
-      // Загружаем последние языки
-      return browser.storage.local.get("recentLanguages").then(storage => {
-        sendResponse({
-          settings: settings,
-          supportedLanguages: supportedLanguages,
-          recentLanguages: storage.recentLanguages || ['ru', 'en', 'es', 'fr', 'de']
-        });
+    (async () => {
+      const settings = await browser.storage.local.get(defaultSettings);
+      const { recentLanguages } = await browser.storage.local.get("recentLanguages");
+      sendResponse({
+        settings,
+        supportedLanguages,
+        recentLanguages: recentLanguages || ['ru', 'en', 'es', 'fr', 'de']
       });
-    });
+    })();
     return true;
   }
 
   if (request.action === "saveSettings") {
-    browser.storage.local.set(request.settings).then(() => {
-        // Обновляем последние языки
-        updateRecentLanguages(request.settings.translateTo);
-        updateContextMenu(); // ОБНОВЛЯЕМ КОНТЕКСТНОЕ МЕНЮ ПРИ СОХРАНЕНИИ НАСТРОЕК
-        sendResponse({success: true});
-    });
+    (async () => {
+      try {
+        await browser.storage.local.set(request.settings);
+        await updateRecentLanguages(request.settings.translateTo);
+        await updateContextMenu();
+        sendResponse({ success: true });
+      } catch (err) {
+        sendResponse({ success: false, error: err.message });
+      }
+    })();
+    return true;
+  }
+
+  if (request.action === "cancelAutoClose") {
+    if (request.id) {
+      for (const [wid, entry] of activeWindows) {
+        if (entry.payloadId === request.id) {
+          clearTimeout(entry.timeoutId);
+          activeWindows.set(wid, { ...entry, timeoutId: null });
+          break;
+        }
+      }
+    }
+    sendResponse({ success: true });
     return true;
   }
 
   if (request.action === "closeTranslationWindow") {
-    closeTranslationWindow();
-    sendResponse({success: true});
+    let winId = sender.tab && sender.tab.windowId;
+    if (winId === undefined && request.id) {
+      for (const [wid, entry] of activeWindows) {
+        if (entry.payloadId === request.id) { winId = wid; break; }
+      }
+    }
+    if (winId !== undefined) closeWindow(winId).catch(() => {});
+    sendResponse({ success: true });
     return true;
   }
+
+  return false;
 });
 
-// Функция для закрытия окна перевода
-async function closeTranslationWindow() {
-  try {
-    const storage = await browser.storage.local.get("translationWindowId");
-    if (storage.translationWindowId) {
-      await browser.windows.remove(storage.translationWindowId);
-      console.log("Translation window closed by user request");
-      await browser.storage.local.remove("translationWindowId");
-    }
-  } catch (error) {
-    console.log("Error closing translation window:", error);
-  }
-}
-
-// Функция для обновления последних языков
 async function updateRecentLanguages(newLang) {
+  if (!newLang) return;
   const storage = await browser.storage.local.get("recentLanguages");
   let recentLanguages = storage.recentLanguages || ['ru', 'en', 'es', 'fr', 'de'];
-
   recentLanguages = recentLanguages.filter(lang => lang !== newLang);
   recentLanguages.unshift(newLang);
   recentLanguages = recentLanguages.slice(0, 5);
-
-  await browser.storage.local.set({ recentLanguages: recentLanguages });
-  console.log("Recent languages updated:", recentLanguages);
+  await browser.storage.local.set({ recentLanguages });
 }
